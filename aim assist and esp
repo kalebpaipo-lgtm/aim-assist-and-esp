@@ -1,0 +1,159 @@
+-- SERVICES
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Camera = workspace.CurrentCamera
+
+local LocalPlayer = Players.LocalPlayer
+
+-- STATES
+local ESP_ENABLED = false
+local AIMING = false
+local AIM_TOGGLE = true
+local ESPObjects = {}
+
+------------------------------------------------
+-- GUI
+------------------------------------------------
+local gui = Instance.new("ScreenGui", LocalPlayer.PlayerGui)
+
+local espBtn = Instance.new("TextButton", gui)
+espBtn.Size = UDim2.new(0, 150, 0, 40)
+espBtn.Position = UDim2.new(0, 20, 0, 200)
+espBtn.Text = "ESP: OFF"
+
+local aimBtn = Instance.new("TextButton", gui)
+aimBtn.Size = UDim2.new(0, 150, 0, 40)
+aimBtn.Position = UDim2.new(0, 20, 0, 250)
+aimBtn.Text = "AIM: ON"
+
+for _, b in pairs({espBtn, aimBtn}) do
+    b.BackgroundColor3 = Color3.fromRGB(35,35,35)
+    b.TextColor3 = Color3.fromRGB(255,255,255)
+    b.TextScaled = true
+end
+
+------------------------------------------------
+-- ESP
+------------------------------------------------
+local function createESP(model)
+    if ESPObjects[model] then return end
+    local h = Instance.new("Highlight")
+    h.Adornee = model
+    h.FillColor = SETTINGS.ESP_COLOR
+    h.FillTransparency = SETTINGS.ESP_TRANSPARENCY
+    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    h.Parent = model
+    ESPObjects[model] = h
+end
+
+local function removeESP(model)
+    if ESPObjects[model] then
+        ESPObjects[model]:Destroy()
+        ESPObjects[model] = nil
+    end
+end
+
+------------------------------------------------
+-- TARGET CHECK
+------------------------------------------------
+local function isValidTarget(model, maxDist)
+    local hrp = model:FindFirstChild("HumanoidRootPart")
+    local hum = model:FindFirstChild("Humanoid")
+    if not hrp or not hum or hum.Health <= 0 then return false end
+
+    if (Camera.CFrame.Position - hrp.Position).Magnitude > maxDist then return false end
+
+    local player = Players:GetPlayerFromCharacter(model)
+    if player then
+        if SETTINGS.NPC_ONLY then return false end
+        if SETTINGS.TEAM_CHECK and player.Team == LocalPlayer.Team then return false end
+    else
+        if not SETTINGS.NPC_ONLY then return false end
+    end
+    return true
+end
+
+------------------------------------------------
+-- ESP LOOP
+------------------------------------------------
+RunService.RenderStepped:Connect(function()
+    if not ESP_ENABLED then
+        for m in pairs(ESPObjects) do removeESP(m) end
+        return
+    end
+
+    for _, model in ipairs(workspace:GetChildren()) do
+        if model:IsA("Model") and isValidTarget(model, SETTINGS.ESP_DISTANCE) then
+            createESP(model)
+        else
+            removeESP(model)
+        end
+    end
+end)
+
+------------------------------------------------
+-- AIM ASSIST
+------------------------------------------------
+local function getAimTarget()
+    local closest, dist
+    for _, model in ipairs(workspace:GetChildren()) do
+        if model:IsA("Model") and isValidTarget(model, SETTINGS.AIM_FOV) then
+            local part = SETTINGS.AIM_HEAD_ONLY
+                and model:FindFirstChild("Head")
+                or model:FindFirstChild("HumanoidRootPart")
+
+            if part then
+                local d = (Camera.CFrame.Position - part.Position).Magnitude
+                if not dist or d < dist then
+                    closest, dist = part, d
+                end
+            end
+        end
+    end
+    return closest
+end
+
+RunService.RenderStepped:Connect(function()
+    if AIMING and AIM_TOGGLE and SETTINGS.AIM_ENABLED then
+        local target = getAimTarget()
+        if target then
+            Camera.CFrame = Camera.CFrame:Lerp(
+                CFrame.lookAt(Camera.CFrame.Position, target.Position),
+                SETTINGS.AIM_SMOOTHNESS
+            )
+        end
+    end
+end)
+
+------------------------------------------------
+-- INPUT (MOUSE + MANDO)
+------------------------------------------------
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+
+    if input.UserInputType == Enum.UserInputType.MouseButton2
+    or input.KeyCode == Enum.KeyCode.ButtonL2 then
+        AIMING = true
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton2
+    or input.KeyCode == Enum.KeyCode.ButtonL2 then
+        AIMING = false
+    end
+end)
+
+------------------------------------------------
+-- GUI BUTTONS
+------------------------------------------------
+espBtn.MouseButton1Click:Connect(function()
+    ESP_ENABLED = not ESP_ENABLED
+    espBtn.Text = ESP_ENABLED and "ESP: ON" or "ESP: OFF"
+end)
+
+aimBtn.MouseButton1Click:Connect(function()
+    AIM_TOGGLE = not AIM_TOGGLE
+    aimBtn.Text = AIM_TOGGLE and "AIM: ON" or "AIM: OFF"
+end)
